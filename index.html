@@ -45,6 +45,11 @@ h1{font-size:clamp(36px,8vw,60px);line-height:1.05;margin:10px 0 8px;font-weight
 .sw.on{box-shadow:0 0 0 4px var(--blue)}
 .go{flex:1 1 180px;border:3px solid var(--ink);border-radius:16px;padding:12px 20px;background:var(--pink);color:var(--ink);font-weight:800;font-size:20px;box-shadow:4px 4px 0 var(--ink);cursor:pointer}
 .go:active{transform:translate(4px,4px);box-shadow:none}
+.conv{margin-top:28px}
+.conv h2{margin:0 0 12px;font-size:26px;text-align:center}
+.conv input,.conv select{width:100%;font-size:17px;margin-bottom:14px}
+.conv select{padding:10px;border:3px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink)}
+.conv .go{width:100%}
 .fine{font-size:14px;text-align:center;margin:20px 0 0;color:#4A466F}
 footer{text-align:center;font-weight:700;font-size:15px;padding:0 0 30px}
 @media(max-width:560px){.views{grid-template-columns:1fr}.card{padding:18px 14px;box-shadow:6px 6px 0 var(--ink)}}
@@ -80,6 +85,17 @@ footer{text-align:center;font-weight:700;font-size:15px;padding:0 0 30px}
       <button class="go" id="dl" type="button">Download PNG</button>
     </div>
     <p class="fine" id="fine">Your photo is processed inside your browser and is never uploaded. The first photo takes longer because the AI model downloads once.</p>
+  </section>
+  <section class="card conv">
+    <h2 id="cTitle">Image converter</h2>
+    <input id="cFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="cTitle">
+    <select id="cType" aria-label="Format">
+      <option value="image/jpeg">JPG</option>
+      <option value="image/png">PNG</option>
+      <option value="image/webp">WebP</option>
+    </select>
+    <button class="go" id="cGo" type="button">Convert and download</button>
+    <div class="status" id="cStatus" role="status"></div>
   </section>
 </main>
 <footer>© <span id="year"></span> AKV BG</footer>
@@ -178,6 +194,38 @@ $('dl').onclick=async()=>{
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),10000);
 };
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const T={
+ en:{title:'Image converter',go:'Convert and download',pick:'Choose a photo first.',work:'Converting…',done:'Downloaded. Size: ',err:'Could not convert this image.'},
+ ta:{title:'Image மாற்றி',go:'மாற்றி பதிவிறக்கு',pick:'முதலில் photo தேர்ந்தெடுக்கவும்.',work:'மாற்றப்படுகிறது…',done:'பதிவிறக்கப்பட்டது. அளவு: ',err:'இந்த image-ஐ மாற்ற முடியவில்லை.'}
+};
+let lang='en', key='', extra='';
+function show(){ $('cTitle').textContent=T[lang].title; $('cGo').textContent=T[lang].go; $('cStatus').textContent=key?T[lang][key]+extra:''; }
+function msg(k,x=''){ key=k; extra=x; show(); }
+['en','ta'].forEach(l=>$(l).addEventListener('click',()=>{lang=l;show();}));
+$('cFile').onchange=()=>msg('');
+$('cGo').onclick=async()=>{
+  const file=$('cFile').files[0]; if(!file) return msg('pick');
+  const type=$('cType').value; msg('work');
+  try{
+    const img=await createImageBitmap(file);
+    const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;
+    const x=c.getContext('2d');
+    if(type==='image/jpeg'){ x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); }
+    x.drawImage(img,0,0); img.close();
+    const out=await new Promise(r=>c.toBlob(r,type,0.92));
+    if(!out||out.type!==type) throw new Error('unsupported');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(out);
+    a.download=file.name.replace(/\.[^.]+$/,'')+'.'+(type==='image/jpeg'?'jpg':type.split('/')[1]);
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    msg('done',Math.max(1,Math.round(out.size/1024))+' KB');
+  }catch(e){ console.error(e); msg('err'); }
+};
+})();
 </script>
 </body>
 </html>
