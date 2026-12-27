@@ -45,6 +45,12 @@ h1{font-size:clamp(36px,8vw,60px);line-height:1.05;margin:10px 0 8px;font-weight
 .sw.on{box-shadow:0 0 0 4px var(--blue)}
 .go{flex:1 1 180px;border:3px solid var(--ink);border-radius:16px;padding:12px 20px;background:var(--pink);color:var(--ink);font-weight:800;font-size:20px;box-shadow:4px 4px 0 var(--ink);cursor:pointer}
 .go:active{transform:translate(4px,4px);box-shadow:none}
+.conv{margin-top:28px}
+.conv h2{margin:0 0 12px;font-size:26px;text-align:center}
+.conv input,.conv select{font-family:inherit;width:100%;font-size:17px;margin-bottom:14px}
+.conv select{padding:10px;border:3px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink)}
+.conv .go{width:100%}
+.conv input[type=number]{padding:10px;border:3px solid var(--ink);border-radius:12px}
 .fine{font-size:14px;text-align:center;margin:20px 0 0;color:#4A466F}
 footer{text-align:center;font-weight:700;font-size:15px;padding:0 0 30px}
 @media(max-width:560px){.views{grid-template-columns:1fr}.card{padding:18px 14px;box-shadow:6px 6px 0 var(--ink)}}
@@ -80,6 +86,31 @@ footer{text-align:center;font-weight:700;font-size:15px;padding:0 0 30px}
       <button class="go" id="dl" type="button">Download PNG</button>
     </div>
     <p class="fine" id="fine">Your photo is processed inside your browser and is never uploaded. The first photo takes longer because the AI model downloads once.</p>
+  </section>
+  <section class="card conv">
+    <h2 id="cTitle">Image converter</h2>
+    <input id="cFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="cTitle">
+    <select id="cType" aria-label="Format">
+      <option value="image/jpeg">JPG</option>
+      <option value="image/png">PNG</option>
+      <option value="image/webp">WebP</option>
+    </select>
+    <button class="go" id="cGo" type="button">Convert and download</button>
+    <div class="status" id="cStatus" role="status"></div>
+  </section>
+  <section class="card conv">
+    <h2 id="rTitle">Resize and crop</h2>
+    <input id="rFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="rTitle">
+    <select id="rRatio" aria-label="Crop shape">
+      <option value="0">Original</option>
+      <option value="1">1:1</option>
+      <option value="0.8">4:5</option>
+      <option value="1.7777777778">16:9</option>
+      <option value="0.7777777778">35×45 mm</option>
+    </select>
+    <input id="rWidth" type="number" min="1" max="6000" inputmode="numeric" placeholder="Width in pixels (optional)" aria-label="Width in pixels">
+    <button class="go" id="rGo" type="button">Resize and download</button>
+    <div class="status" id="rStatus" role="status"></div>
   </section>
 </main>
 <footer>© <span id="year"></span> AKV BG</footer>
@@ -119,17 +150,6 @@ function setImg(img,data){
   if(data) img.src=URL.createObjectURL(data); else img.removeAttribute('src');
 }
 
-// speed: shrink very large photos (max 2000px)
-async function shrink(file){
-  const img=await createImageBitmap(file);
-  const k=2000/Math.max(img.width,img.height);
-  if(k>=1){ img.close(); return file; }
-  const c=document.createElement('canvas');
-  c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
-  c.getContext('2d').drawImage(img,0,0,c.width,c.height); img.close();
-  return new Promise(r=>c.toBlob(r,'image/png'));
-}
-
 async function handle(file){
   if(!file) return;
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)){ msg('bad',true); return; }
@@ -141,8 +161,7 @@ async function handle(file){
   $('bar').style.display='block'; $('fill').style.width='5%'; msg('load');
   try{
     const { removeBackground } = await import(LIB); // fix 2
-    const result = await removeBackground(await shrink(file),{
-      model:'isnet_quint8', // speed: smallest model
+    const result = await removeBackground(file,{
       output:{format:'image/png'},
       progress:(key,cur,total)=>{
         if(id!==job || !total) return;
@@ -190,6 +209,76 @@ $('dl').onclick=async()=>{
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),10000);
 };
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const T={
+ en:{title:'Image converter',go:'Convert and download',pick:'Choose a photo first.',work:'Converting…',done:'Downloaded. Size: ',err:'Could not convert this image.'},
+ ta:{title:'Image மாற்றி',go:'மாற்றி பதிவிறக்கு',pick:'முதலில் photo தேர்ந்தெடுக்கவும்.',work:'மாற்றப்படுகிறது…',done:'பதிவிறக்கப்பட்டது. அளவு: ',err:'இந்த image-ஐ மாற்ற முடியவில்லை.'}
+};
+let lang='en', key='', extra='';
+function show(){ $('cTitle').textContent=T[lang].title; $('cGo').textContent=T[lang].go; $('cStatus').textContent=key?T[lang][key]+extra:''; }
+function msg(k,x=''){ key=k; extra=x; show(); }
+['en','ta'].forEach(l=>$(l).addEventListener('click',()=>{lang=l;show();}));
+$('cFile').onchange=()=>msg('');
+$('cGo').onclick=async()=>{
+  const file=$('cFile').files[0]; if(!file) return msg('pick');
+  const type=$('cType').value; msg('work');
+  try{
+    const img=await createImageBitmap(file);
+    const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;
+    const x=c.getContext('2d');
+    if(type==='image/jpeg'){ x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); }
+    x.drawImage(img,0,0); img.close();
+    const out=await new Promise(r=>c.toBlob(r,type,0.92));
+    if(!out||out.type!==type) throw new Error('unsupported');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(out);
+    a.download=file.name.replace(/\.[^.]+$/,'')+'.'+(type==='image/jpeg'?'jpg':type.split('/')[1]);
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    msg('done',Math.max(1,Math.round(out.size/1024))+' KB');
+  }catch(e){ console.error(e); msg('err'); }
+};
+})();
+</script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const T={
+ en:{title:'Resize and crop',go:'Resize and download',ph:'Width in pixels (optional)',orig:'Original',pick:'Choose a photo first.',bad:'Enter a width from 1 to 6000.',work:'Working…',done:'Downloaded: ',err:'Could not resize this image.'},
+ ta:{title:'அளவு மாற்றம், Crop',go:'அளவு மாற்றி பதிவிறக்கு',ph:'அகலம் pixel-இல் (விருப்பம்)',orig:'அசல்',pick:'முதலில் photo தேர்ந்தெடுக்கவும்.',bad:'1 முதல் 6000 வரை அகலம் கொடுக்கவும்.',work:'வேலை நடக்கிறது…',done:'பதிவிறக்கப்பட்டது: ',err:'இந்த image-ஐ மாற்ற முடியவில்லை.'}
+};
+let lang='en', key='', extra='';
+function show(){ const w=T[lang]; $('rTitle').textContent=w.title; $('rGo').textContent=w.go; $('rWidth').placeholder=w.ph; $('rRatio').options[0].text=w.orig; $('rStatus').textContent=key?w[key]+extra:''; }
+function msg(k,x=''){ key=k; extra=x; show(); }
+['en','ta'].forEach(l=>$(l).addEventListener('click',()=>{lang=l;show();}));
+$('rFile').onchange=()=>msg('');
+$('rGo').onclick=async()=>{
+  const file=$('rFile').files[0]; if(!file) return msg('pick');
+  const raw=$('rWidth').value, want=Number(raw);
+  if(raw && !(want>=1 && want<=6000)) return msg('bad');
+  msg('work');
+  try{
+    const img=await createImageBitmap(file);
+    const ratio=Number($('rRatio').value)||img.width/img.height;
+    let sw=img.width, sh=img.height;
+    if(sw/sh>ratio) sw=sh*ratio; else sh=sw/ratio;   // centre crop
+    const c=document.createElement('canvas');
+    c.width=Math.round(raw?want:sw); c.height=Math.max(1,Math.round(c.width/ratio));
+    c.getContext('2d').drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,0,0,c.width,c.height);
+    img.close();
+    const out=await new Promise(r=>c.toBlob(r,file.type,0.92));
+    if(!out) throw new Error('too big');
+    const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[out.type];
+    const a=document.createElement('a'); a.href=URL.createObjectURL(out);
+    a.download=file.name.replace(/\.[^.]+$/,'')+'-'+c.width+'x'+c.height+'.'+ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    msg('done',c.width+' × '+c.height);
+  }catch(e){ console.error(e); msg('err'); }
+};
+})();
 </script>
 </body>
 </html>
